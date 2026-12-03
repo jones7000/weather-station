@@ -9,6 +9,7 @@ per `Serial.print`.
 **Empfänger**
 - ESP8266 Wemos D1 mini
 - CC1101 433 MHz Transceiver-Modul (SMA-Antenne, 8-Pin-Breakout)
+- BME280/BMP280 Innensensor (4-Pin-I2C-Modul: VIN, GND, SCL, SDA)
 
 **Sender**
 - TFA Dostmann SKY Funk-Wetterstation, Außensensor 30.3195
@@ -16,8 +17,50 @@ per `Serial.print`.
 
 ## Pinbelegung
 
-Hardware-SPI, alles auf 3,3 V (CC1101 verträgt kein 5V!). Siehe auch
+Alles auf 3,3 V (CC1101 verträgt kein 5V!). Siehe auch
 `pinout_c1101.png` / `pinout_d1mini.png`.
+
+### Gesamtübersicht (nach D1-mini-Pins)
+
+| D1-mini-Pin | GPIO | Verbunden mit | Funktion |
+|---|---|---|---|
+| **3V3** | -  | CC1101 **VCC** + BME280 **VIN** | 3,3-V-Versorgung |
+| **GND** | -  | CC1101 **GND** + BME280 **GND** | Masse |
+| 5V      | -  | -               | frei (nicht an die Sensoren!) |
+| RST     | -  | -               | frei |
+| A0      | ADC | -              | frei |
+| D0      | 16 | -               | frei, vorgesehen für CC1101-Power-MOSFET (siehe `todo.md`) |
+| **D1**  | 5  | CC1101 **GDO0** | Funk-Rohsignal (Interrupt) |
+| **D2**  | 4  | BME280 **SDA**  | I2C-Daten |
+| **D3**  | 0  | BME280 **SCL**  | I2C-Takt |
+| D4      | 2  | -               | frei (Onboard-LED) |
+| **D5**  | 14 | CC1101 **SCK**  | SPI-Takt |
+| **D6**  | 12 | CC1101 **MISO** | SPI-Daten zum ESP |
+| **D7**  | 13 | CC1101 **MOSI** | SPI-Daten zum CC1101 |
+| **D8**  | 15 | CC1101 **CSN**  | SPI-Chip-Select |
+| TX      | 1  | -               | USB-Seriell zum Server |
+| RX      | 3  | -               | USB-Seriell zum Server |
+
+```
+                 ┌──────────────┐
+             RST │●            ●│ TX
+              A0 │●            ●│ RX
+              D0 │●            ●│ D1 ── CC1101 GDO0
+CC1101 SCK ── D5 │●            ●│ D2 ── BME280 SDA
+CC1101 MISO ─ D6 │●            ●│ D3 ── BME280 SCL
+CC1101 MOSI ─ D7 │●            ●│ D4
+CC1101 CSN ── D8 │●            ●│ GND ─ CC1101 GND + BME280 GND
+CC1101 VCC ┬─ 3V3│●            ●│ 5V
+BME280 VIN ┘     │    [USB]     │
+                 └──────────────┘
+   (Draufsicht, ESP-Antenne oben, USB-Buchse unten)
+```
+
+Die 433-MHz-SMA-Antenne wird direkt am CC1101-Modul angeschraubt.
+Stützkondensatoren (100-470 µF Elko + 100 nF Keramik) direkt an VCC/GND des
+CC1101.
+
+### CC1101 (Hardware-SPI)
 
 | CC1101-Pin | D1-mini-Pin | GPIO   | Hinweis |
 |---|---|---|---|
@@ -28,7 +71,24 @@ Hardware-SPI, alles auf 3,3 V (CC1101 verträgt kein 5V!). Siehe auch
 | MOSI | D7  | GPIO13 | Hardware-SPI-MOSI |
 | CSN  | D8  | GPIO15 | Chip-Select |
 | GDO0 | D1  | GPIO5  | demodulierter Rohsignal-Bitstream |
-| GDO2 | D2  | GPIO4  | unbeschaltet nutzbar, aktuell ungenutzt |
+| GDO2 | -   | -      | nicht angeschlossen (D2 ist jetzt I2C-SDA) |
+
+### BME280/BMP280 (I2C)
+
+I2C liegt **nicht** auf den Standard-Pins D1/D2, weil D1 von GDO0 belegt ist
+(GDO0 braucht einen interruptfähigen Pin, der kein Boot-Pin ist).
+Firmware: `Wire.begin(4, 0)` (SDA, SCL).
+
+| BME280-Pin | D1-mini-Pin | GPIO  | Hinweis |
+|---|---|---|---|
+| VIN | 3V3 | -     | 3,3 V, damit die Pull-ups auf dem Modul auf 3,3 V liegen |
+| GND | GND | -     | |
+| SDA | D2  | GPIO4 | |
+| SCL | D3  | GPIO0 | Boot-Pin; ok, weil SCL im Ruhezustand HIGH ist und nur der ESP ihn treibt |
+
+I2C-Adresse meist 0x76 (manche Module 0x77). Chip-ID 0x60 = BME280 (mit
+Luftfeuchte), 0x58 = BMP280 (ohne). Den Sensor ein paar cm vom D1 mini
+absetzen, sonst misst er dessen Eigenwärme mit.
 
 ## Dev Environment
 
