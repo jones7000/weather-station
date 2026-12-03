@@ -2,7 +2,6 @@
 #include <Arduino.h>
 #include <ELECHOUSE_CC1101_SRC_DRV.h>
 
-namespace esphome {
 namespace tfa_sky {
 
 namespace {
@@ -118,4 +117,3 @@ bool Cc1101Receiver::check_health() {
 }
 
 } // namespace tfa_sky
-} // namespace esphome

@@ -1,7 +1,6 @@
 #pragma once
 #include <cstdint>
 
-namespace esphome {
 namespace tfa_sky {
 
 // Raw RF signal acquisition (the "sensor" layer). Configures the CC1101 for
@@ -12,7 +11,8 @@ namespace tfa_sky {
 //
 // Capture is interrupt driven and non-blocking: poll() only arms/collects a
 // capture window, the edges themselves are timestamped in an ISR. That keeps
-// the main loop (WiFi stack, API, OTA) running while a burst is recorded.
+// the main loop (BME280, serial output, supervision) running while a burst
+// is recorded.
 class Cc1101Receiver {
  public:
   struct Config {
@@ -85,4 +85,3 @@ class Cc1101Receiver {
 };
 
 } // namespace tfa_sky
-} // namespace esphome

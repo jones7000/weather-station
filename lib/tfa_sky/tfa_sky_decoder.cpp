@@ -1,7 +1,6 @@
 #include "tfa_sky_decoder.h"
 #include <cstring>
 
-namespace esphome {
 namespace tfa_sky {
 
 namespace {
@@ -106,4 +105,3 @@ DecodedFrame decode_frame(const uint16_t *pulses, uint16_t count) {
 }
 
 } // namespace tfa_sky
-} // namespace esphome

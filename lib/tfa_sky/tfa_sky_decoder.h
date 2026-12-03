@@ -1,11 +1,10 @@
 #pragma once
 #include <cstdint>
 
-namespace esphome {
 namespace tfa_sky {
 
 // TFA Dostmann SKY (30.3195) outdoor sensor frame decoder (the "decoding"
-// layer). Pure logic, no hardware/Arduino/ESPHome dependency - takes the
+// layer). Pure logic, no hardware/Arduino dependency - takes the
 // pulse-length burst captured by Cc1101Receiver and turns it into a reading.
 //
 // Protocol (reverse-engineered, see README):
@@ -42,4 +41,3 @@ struct DecodedFrame {
 DecodedFrame decode_frame(const uint16_t *pulses, uint16_t count);
 
 } // namespace tfa_sky
-} // namespace esphome

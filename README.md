@@ -1,8 +1,9 @@
 # ESP Weather Station
 * **Reverse engineered TFA Dostmann SKY Outdoor Sensor**
 * Wemos D1 mini (ESP8266) + CC1101 fangen und decodieren das 433 MHz Funksignal
-eines TFA Dostmann SKY Außensensors (Temperatur + Luftfeuchtigkeit), Ausgabe
-per `Serial.print`.
+eines TFA Dostmann SKY Außensensors (Temperatur + Luftfeuchtigkeit), dazu ein
+BME280/BMP280 als Innensensor. **Kein WLAN:** alle Werte gehen als JSON-Zeilen
+über USB an den Server, an dem der D1 mini hängt.
 
 ## Hardware
 
@@ -124,8 +125,9 @@ Plausibilitätsprüfung (Temperatur/Feuchte in sinnvollem Bereich).
 3. Trägerfrequenz per RSSI-Scan über das 433 MHz Band finden (`rssi_scan`)
 4. Rohsignal (Pulslängen) bei erkannter Übertragung aufzeichnen (`raw_capture`)
 5. Protokoll aus den Pulsmustern von Hand rekonstruiert (Bitlayout siehe oben)
-6. Finaler Decoder in `src/main.cpp`
-7. ESPHome-Komponente (`esphome/`) für die Anbindung an Home Assistant
+6. Decoder, zunächst in `src/main.cpp`, dann als ESPHome-Komponente
+7. WLAN wegen Stromspitzen (CC1101-Aussetzer) abgeschaltet: ESPHome ersetzt
+   durch eine eigene Firmware mit JSON-Ausgabe über USB
 
 ## Tools (`tools/`)
 
@@ -148,102 +150,39 @@ pio run -e d1_mini -t upload
 pio device monitor -b 115200
 ```
 
-Gibt bei jeder erkannten Übertragung eine Zeile aus, z.B.:
-
-```
-ID=0xC7 Kanal=1 Batterie=ok  Temp=25.0 C  Feuchte=61%  (3/3 Wiederholungen einig)
-```
-
-## ESPHome / Home Assistant (`esphome/`)
-
-Für den Dauerbetrieb mit Home-Assistant-Anbindung gibt es neben dem PlatformIO-
-Sketch (`src/main.cpp`, weiterhin nützlich für Serial-Debugging ohne HA) eine
-eigenständige ESPHome-Firmware. Sie nutzt dieselbe Hardware/dasselbe Protokoll,
-ist aber sauber in drei Schichten getrennt, als eigene ESPHome external
-component unter `esphome/components/tfa_sky/`:
+### Aufbau der Firmware
 
 | Datei | Schicht | Zuständigkeit |
 |---|---|---|
-| `cc1101_receiver.h/.cpp` | **sensor** | CC1101-Setup, RSSI-Polling, rohes Pulslängen-Capture auf GDO0 (per Interrupt, blockiert die Main-Loop nicht), Register-Selbstprüfung. Kennt das TFA-Protokoll nicht. |
-| `tfa_sky_decoder.h/.cpp` | **decoding** | Reine Protokoll-Logik: Pulslängen → Frame (Temp/Feuchte/ID/...). Kein Hardware- oder ESPHome-Bezug, unabhängig testbar. |
-| `tfa_sky.h/.cpp` + `sensor.py`/`__init__.py` | **esphome** | ESPHome-`Component`, verdrahtet Receiver + Decoder und published Temperatur/Feuchte/Empfangssignal als `sensor::Sensor` (native API → Home Assistant, Auto-Discovery). Überwacht den CC1101 und initialisiert ihn bei Bedarf neu. |
+| `lib/tfa_sky/cc1101_receiver.h/.cpp` | **Funk** | CC1101-Setup, RSSI-Polling, rohes Pulslängen-Capture auf GDO0 (per Interrupt, blockiert die Main-Loop nicht), Register-Selbstprüfung. Kennt das TFA-Protokoll nicht. |
+| `lib/tfa_sky/tfa_sky_decoder.h/.cpp` | **Decoding** | Reine Protokoll-Logik: Pulslängen → Frame (Temp/Feuchte/ID/...). Kein Hardware-Bezug, unabhängig testbar. |
+| `src/main.cpp` | **Anwendung** | WLAN aus, CC1101 überwachen und bei Bedarf neu initialisieren, BME280/BMP280 auslesen, JSON-Zeilen über USB ausgeben. |
 
-Die Protokoll-/Capture-Logik ist bewusst eigenständig implementiert und nicht
-mit `src/main.cpp` geteilt, da ESPHome ein eigenes Build-System (eigener
-PlatformIO-Tree pro Kompiliervorgang) hat und ein Cross-Directory-Include
-brüchig wäre. Änderungen am Decoder müssen daher an beiden Stellen
-nachgezogen werden.
+### Serielle Ausgabe (JSON Lines)
 
-### Ersteinrichtung (per USB)
+115200 Baud, **ein JSON-Objekt pro Zeile**, unterschieden über `type`.
+Beispiel: [`examples/serial_output.jsonl`](examples/serial_output.jsonl).
+Direkt nach einem Reset gibt der ROM-Bootloader eine Zeile Datenmüll (74880
+Baud) aus. Der Empfänger muss also Zeilen überspringen, die kein gültiges
+JSON sind.
 
-```
-cd esphome
-cp secrets.yaml.example secrets.yaml   # ausfüllen, siehe Kommentare in der Datei
-esphome run weather-station.yaml --device /dev/ttyUSB0
-```
+| `type` | Wann | Felder |
+|---|---|---|
+| `boot` | einmal nach dem Start | `firmware`, `reset_reason`, `cc1101_ok`, `indoor_sensor` (`"bme280"`, `"bmp280"` oder `null`) |
+| `outdoor` | pro gültigem Frame des Außensensors (~alle 64 s) | `id` (zufällig pro Batteriewechsel), `channel`, `battery_low`, `temperature` (°C), `humidity` (%), `rssi` (dBm), `repeats_agreeing`, `repeats_total` |
+| `indoor` | alle 60 s | `sensor`, `temperature` (°C), `humidity` (%, `null` beim BMP280), `pressure` (hPa, Stationsdruck, nicht auf Meereshöhe umgerechnet) |
+| `status` | alle 60 s | `uptime` (s), `cc1101_ok`, `cc1101_reinit_count`, `outdoor_age` (s seit letztem gültigem Außen-Frame, `null` bis zum ersten), `indoor_ok`, `free_heap` |
+| `log` | bei Ereignissen | `level` (`info`/`warning`/`error`), `message` |
 
-`wifi:` enthält bewusst keine feste `ssid`/`password` - das Gerät startet beim
-allerersten Boot direkt als eigener Access Point **"Weather Station
-Fallback"** mit Captive Portal. Verbinde dich damit von Handy/Laptop, trage
-im aufpoppenden Portal (sonst manuell `http://192.168.4.1`) das echte WLAN
-ein. Das Gerät merkt es sich (Flash) und ist danach im normalen Netz.
-
-**Falls der Upload mit `Failed to connect ... No serial data received` abbricht:**
-der Auto-Reset über die DTR/RTS-Leitungen des USB-Chips klappt nicht bei
-jedem D1-mini-Board zuverlässig. Bootloader dann manuell erzwingen:
-GPIO0 (Pin **D3**) mit **GND** verbinden, Board stromlos machen/neu
-verbinden (USB ab-/anstecken oder RST-Taste), *während* D3 auf GND bleibt,
-dann den Upload starten. Nach erfolgreichem Flash D3 wieder von GND trennen,
-sonst bootet es nur in den Bootloader statt normal zu starten.
-
-### OTA-Updates (nach der Ersteinrichtung)
-
-Sobald das Gerät im WLAN ist, läuft jedes weitere `esphome run`/`upload` ganz
-ohne Kabel über die native API:
-
-```
-esphome upload esphome/weather-station.yaml --device weather-station.local
-# Live-Logs laufen genauso über die API:
-esphome logs esphome/weather-station.yaml --device weather-station.local
-```
-
-Ohne `--device` fragt `esphome` interaktiv, ob USB oder OTA verwendet werden
-soll. Falls `weather-station.local` (mDNS) im eigenen Netz nicht auflöst,
-die IP stattdessen direkt angeben, z. B. per
-`nmap -sn 10.0.0.0/24` (MAC-Präfix aus dem `wifi:`-Log/esptool-Ausgabe
-abgleichen) oder ein Blick ins Router-Interface, dann:
-
-```
-esphome upload esphome/weather-station.yaml --device 10.0.0.93
-```
-
-Home Assistant findet das Gerät nach der Ersteinrichtung automatisch über die
-[ESPHome-Integration](https://www.home-assistant.io/integrations/esphome/)
-(mDNS) - keine manuelle MQTT-Konfiguration nötig.
-
-Pins/Frequenz/RSSI-Schwelle in `weather-station.yaml` entsprechen den Defaults
-aus der Pinbelegung oben und können pro Instanz überschrieben werden. Sind
-mehrere TFA-SKY-Sensoren in Reichweite, lässt sich mit `sensor_id:` (Wert aus
-dem Log ablesen) auf eine feste Sensor-ID filtern.
-
-### Robustheit & Diagnose
+Robustheit:
 
 - **Funk-Überwachung:** Der CC1101 wird jede Minute geprüft: Antwortet er,
   stimmen die Konfigurationsregister noch, ist er im RX-Modus? Wenn nicht,
-  wird er automatisch neu initialisiert. Das passiert typischerweise nach
-  einem kurzen Spannungseinbruch auf 3,3 V durch die WLAN-Sendespitzen des
-  ESP8266. Der Zähler `reinit_count` zeigt, wie oft das seit dem Boot nötig war.
-- **`timeout:`** (Default `15min`): Kommt so lange kein gültiger Frame,
-  meldet das Gerät Temperatur/Feuchte als *unbekannt* statt eines veralteten
-  Werts und initialisiert den CC1101 einmal neu. `0s` schaltet das ab.
-- **Diagnose-Sensoren** in der YAML: `Uptime` + `Reset-Grund` (Abstürze und
-  Watchdog-Resets), `Loop-Zeit` (blockierte Main-Loop, sollte im
-  einstelligen ms-Bereich liegen), `Heap frei` (Speicherlecks).
-- **`Letzter Empfang`** (Zeitstempel-Sensor): Zeitpunkt des letzten gültigen
-  Frames, Uhrzeit kommt von Home Assistant. Anders als `last-updated` in HA
-  läuft er auch weiter, wenn sich die Temperatur nicht ändert.
-- **Hardware-Tipp:** 47-100 µF Elko + 100 nF direkt an VCC/GND des CC1101
-  puffern die Stromspitzen beim WLAN-Senden.
-- Der CC1101-Treiber wird direkt aus Git gezogen und ist in `sensor.py` auf
-  einen festen Commit gepinnt, damit ein Clean-Build nicht unbemerkt eine
-  neue Upstream-Version einbaut.
+  wird er neu initialisiert und `cc1101_reinit_count` steigt.
+- **Empfangs-Timeout:** Kommt 15 min kein gültiger Frame, wird der CC1101
+  einmal vorsorglich neu initialisiert. Ob die Außenwerte veraltet sind,
+  entscheidet der Server anhand von `outdoor_age`.
+- **Innensensor:** Antwortet er nicht (mehr), wird er bei jedem Intervall neu
+  gesucht (`log` mit `info`, sobald er wieder da ist).
+- Der CC1101-Treiber ist in `platformio.ini` auf einen festen Commit gepinnt,
+  damit ein Clean-Build nicht unbemerkt eine neue Upstream-Version einbaut.

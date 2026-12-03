@@ -23,7 +23,7 @@
       messen. Sollwert: 3,2-3,4 V. Wenn ein Oszilloskop da ist: Einbrüche
       unter ~3,0 V während WLAN-Aktivität suchen.
 - [ ] **Wackeltest:** Logs laufen lassen
-      (`esphome logs esphome/weather-station.yaml --device 10.0.0.93`) und
+      (`pio device monitor -b 115200`) und
       jede Leitung einzeln leicht bewegen. Wenn dabei Fehler oder
       Neu-Initialisierungen auftauchen, ist die Verbindung schlecht.
 
@@ -81,8 +81,7 @@ hängen bleibt. Damit kann die Firmware ihn selbst aus- und wieder einschalten.
 - [ ] P-Kanal-MOSFET (z.B. AO3401 oder Si2301, Logic-Level) als High-Side-
       Schalter in die VCC-Leitung des CC1101 einbauen:
   - Source an 3V3, Drain an CC1101-VCC (und an die Kondensatoren aus Schritt 2)
-  - Gate an einen freien GPIO, z.B. **D2/GPIO4**. Falls GDO2 dort angeschlossen
-    ist, stattdessen **D0/GPIO16** nehmen.
+  - Gate an **D0/GPIO16** (D2 ist inzwischen I2C-SDA für den BME280).
   - **10 kΩ Pull-up** vom Gate nach 3V3, damit der CC1101 beim Booten aus
     bleibt, bis die Firmware den GPIO auf LOW zieht (LOW = an).
 - [ ] Danach die Firmware anpassen (übernimmt Claude): Vor dem Abschalten alle

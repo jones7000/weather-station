@@ -1,0 +1,9 @@
+{"type":"boot","firmware":"weather-station-serial 1.0","reset_reason":"External System","cc1101_ok":true,"indoor_sensor":"bme280"}
+{"type":"indoor","sensor":"bme280","temperature":21.43,"humidity":45.2,"pressure":1008.62}
+{"type":"status","uptime":0,"cc1101_ok":true,"cc1101_reinit_count":0,"outdoor_age":null,"indoor_ok":true,"free_heap":47512}
+{"type":"outdoor","id":199,"channel":1,"battery_low":false,"temperature":2.1,"humidity":87,"rssi":-62,"repeats_agreeing":3,"repeats_total":3}
+{"type":"indoor","sensor":"bme280","temperature":21.47,"humidity":45.0,"pressure":1008.58}
+{"type":"status","uptime":60,"cc1101_ok":true,"cc1101_reinit_count":0,"outdoor_age":17,"indoor_ok":true,"free_heap":47512}
+{"type":"log","level":"warning","message":"Frame verworfen (unplausibel, 1/2 Wiederholungen einig): Temp=-187.3 Feuchte=99%"}
+{"type":"log","level":"warning","message":"CC1101 wird neu initialisiert (Chip antwortet nicht)"}
+{"type":"indoor","sensor":"bmp280","temperature":21.51,"humidity":null,"pressure":1008.60}
